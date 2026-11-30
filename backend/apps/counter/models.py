@@ -15,6 +15,11 @@ class AppSettings(models.Model):
     threshold_mins = models.IntegerField(default=15)
     floor_min = models.IntegerField(default=1000)
     floor_mid = models.IntegerField(default=1500)
+    # When a billiard session is stopped, immediately start a new one on the same table
+    auto_restart_on_stop = models.BooleanField(default=False)
+    # Show or hide the PS4 / Bar pages (their data stays in stats and agenda)
+    ps4_enabled = models.BooleanField(default=True)
+    bar_enabled = models.BooleanField(default=True)
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
@@ -62,9 +67,26 @@ class BilliardSession(models.Model):
     is_paid = models.BooleanField(default=False)
     is_active = models.BooleanField(default=True)
     created_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True)
+    # Hidden from the client history ("supprimer les payés") but kept in revenue stats
+    archived = models.BooleanField(default=False)
 
     class Meta:
         ordering = ['-start_time']
+        indexes = [
+            models.Index(fields=['start_time']),
+            models.Index(fields=['is_active', 'start_time']),
+            models.Index(fields=['client_name', 'is_paid']),
+            models.Index(fields=['is_paid']),
+        ]
+        constraints = [
+            # Enforced by the database: a double click or two tablets cannot
+            # open two running sessions on the same table
+            models.UniqueConstraint(
+                fields=['table_identifier'],
+                condition=models.Q(is_active=True),
+                name='one_active_session_per_table',
+            ),
+        ]
         verbose_name = 'Session billard'
         verbose_name_plural = 'Sessions billard'
 
@@ -234,6 +256,10 @@ class PS4Session(models.Model):
 
     class Meta:
         ordering = ['-timestamp']
+        indexes = [
+            models.Index(fields=['date']),
+            models.Index(fields=['is_paid']),
+        ]
         verbose_name = 'Session PS4'
         verbose_name_plural = 'Sessions PS4'
 
@@ -272,9 +298,16 @@ class BarOrder(models.Model):
     date = models.DateField(auto_now_add=True)
     timestamp = models.DateTimeField(auto_now_add=True)
     is_paid = models.BooleanField(default=False)
+    # Hidden from the client history ("supprimer les payés") but kept in revenue stats
+    archived = models.BooleanField(default=False)
 
     class Meta:
         ordering = ['-timestamp']
+        indexes = [
+            models.Index(fields=['date']),
+            models.Index(fields=['client_name', 'is_paid']),
+            models.Index(fields=['is_paid']),
+        ]
         verbose_name = 'Commande bar'
         verbose_name_plural = 'Commandes bar'
 

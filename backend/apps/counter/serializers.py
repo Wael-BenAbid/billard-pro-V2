@@ -13,7 +13,8 @@ class AppSettingsSerializer(serializers.ModelSerializer):
         fields = [
             'id', 'club_name', 'logo_url', 'theme_color',
             'table_a_color', 'table_b_color', 'rate_base', 'rate_reduced',
-            'threshold_mins', 'floor_min', 'floor_mid'
+            'threshold_mins', 'floor_min', 'floor_mid', 'auto_restart_on_stop',
+            'ps4_enabled', 'bar_enabled'
         ]
 
 
@@ -131,80 +132,30 @@ class UserProfileSerializer(serializers.ModelSerializer):
         read_only_fields = ['id', 'created_at', 'updated_at']
 
 
+PERMISSION_FIELDS = (
+    'can_manage_billiard', 'can_manage_ps4', 'can_manage_bar',
+    'can_view_analytics', 'can_view_agenda', 'can_manage_clients',
+    'can_manage_settings', 'can_manage_users',
+)
+
+
 class UserSerializer(serializers.ModelSerializer):
-    role = serializers.SerializerMethodField()
-    can_manage_billiard = serializers.SerializerMethodField()
-    can_manage_ps4 = serializers.SerializerMethodField()
-    can_manage_bar = serializers.SerializerMethodField()
-    can_view_analytics = serializers.SerializerMethodField()
-    can_view_agenda = serializers.SerializerMethodField()
-    can_manage_clients = serializers.SerializerMethodField()
-    can_manage_settings = serializers.SerializerMethodField()
-    can_manage_users = serializers.SerializerMethodField()
-    
+    """User with its profile role and permissions flattened (read-only)."""
+
     class Meta:
         model = User
-        fields = [
-            'id', 'username', 'email', 'is_staff', 'is_active',
-            'role', 'can_manage_billiard', 'can_manage_ps4', 'can_manage_bar',
-            'can_view_analytics', 'can_view_agenda', 'can_manage_clients',
-            'can_manage_settings', 'can_manage_users'
-        ]
-        read_only_fields = ['id']
-    
-    def get_role(self, obj):
-        try:
-            return obj.profile.role
-        except:
-            return 'user'
-    
-    def get_can_manage_billiard(self, obj):
-        try:
-            return obj.profile.can_manage_billiard
-        except:
-            return False
-    
-    def get_can_manage_ps4(self, obj):
-        try:
-            return obj.profile.can_manage_ps4
-        except:
-            return False
-    
-    def get_can_manage_bar(self, obj):
-        try:
-            return obj.profile.can_manage_bar
-        except:
-            return False
-    
-    def get_can_view_analytics(self, obj):
-        try:
-            return obj.profile.can_view_analytics
-        except:
-            return False
-    
-    def get_can_view_agenda(self, obj):
-        try:
-            return obj.profile.can_view_agenda
-        except:
-            return False
-    
-    def get_can_manage_clients(self, obj):
-        try:
-            return obj.profile.can_manage_clients
-        except:
-            return False
-    
-    def get_can_manage_settings(self, obj):
-        try:
-            return obj.profile.can_manage_settings
-        except:
-            return False
-    
-    def get_can_manage_users(self, obj):
-        try:
-            return obj.profile.can_manage_users
-        except:
-            return False
+        fields = ['id', 'username', 'email', 'is_staff', 'is_active']
+        # is_staff grants every permission: never writable through the API
+        read_only_fields = ['id', 'is_staff']
+
+    def to_representation(self, obj):
+        data = super().to_representation(obj)
+        # A missing profile raises RelatedObjectDoesNotExist, an AttributeError
+        profile = getattr(obj, 'profile', None)
+        data['role'] = profile.role if profile else 'user'
+        for field in PERMISSION_FIELDS:
+            data[field] = bool(getattr(profile, field, False))
+        return data
 
 
 class CreateUserSerializer(serializers.Serializer):

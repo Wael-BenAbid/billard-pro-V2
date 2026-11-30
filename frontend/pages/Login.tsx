@@ -1,11 +1,6 @@
 import React, { useState } from 'react';
 import { useAppContext } from '../context/AppContext';
-
-// Dynamic API URL - works for both development and Docker
-const API_URL = import.meta.env.VITE_API_URL || 
-  (typeof window !== 'undefined' && window.location.port === '5173' 
-    ? 'http://localhost:8000/api' 
-    : '/api');
+import { API_URL, setAuthTokens } from '../utils/api';
 
 export const Login: React.FC = () => {
   const { settings, setUser } = useAppContext();
@@ -47,10 +42,14 @@ export const Login: React.FC = () => {
         };
         setUser(user);
         localStorage.setItem('billard_auth', JSON.stringify(user));
-        localStorage.setItem('billard_token', data.token || '');
+        setAuthTokens(data.access, data.refresh);
       } else {
-        const errorData = await response.json();
-        setError(errorData.error || 'Identifiants incorrects');
+        const errorData = await response.json().catch(() => ({}));
+        if (response.status === 429) {
+          setError('Trop de tentatives. Réessayez dans une minute.');
+        } else {
+          setError(errorData.error || 'Identifiants incorrects');
+        }
       }
     } catch (err) {
       setError('Erreur de connexion au serveur');

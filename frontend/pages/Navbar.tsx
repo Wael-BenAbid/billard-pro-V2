@@ -15,7 +15,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   onLogout,
   currentTime,
 }) => {
-  const { user } = useAppContext();
+  const { user, settings } = useAppContext();
   
   // Build tabs based on user permissions
   const allTabs: { id: string; label: string; path: string; permission?: string }[] = [
@@ -26,23 +26,29 @@ export const Navbar: React.FC<NavbarProps> = ({
     { id: 'admin', label: 'Admin', path: '/admin', permission: 'can_manage_settings' },
   ];
   
+  // Pages switched off in the settings (Admin > Paramètres)
+  const disabledPaths = new Set<string>();
+  if (settings.ps4_enabled === false) disabledPaths.add('/ps4');
+  if (settings.bar_enabled === false) disabledPaths.add('/bar');
+
   // Filter tabs based on user permissions (admin sees all)
   const tabs = allTabs.filter(tab => {
+    if (disabledPaths.has(tab.path)) return false;
     if (user?.role === 'admin') return true;
     if (!tab.permission) return true;
     return user?.[tab.permission as keyof typeof user] === true;
   });
 
   return (
-    <nav className="sticky top-0 z-[60] bg-black/80 backdrop-blur-2xl border-b border-white/5 px-8 py-4 flex items-center justify-between">
-      <div className="flex items-center gap-6">
+    <nav className="sticky top-0 z-[60] bg-black/80 backdrop-blur-2xl border-b border-white/5 px-4 md:px-8 py-3 md:py-4 flex flex-wrap items-center justify-between gap-3">
+      <div className="flex flex-wrap items-center gap-3 md:gap-6 min-w-0">
         <h2
           style={{ color: themeColor }}
-          className="font-black text-2xl italic tracking-tighter"
+          className="font-black text-2xl italic tracking-tighter whitespace-nowrap"
         >
           {clubName}
         </h2>
-        <div className="flex bg-zinc-900/50 p-1 rounded-2xl border border-white/5 gap-1">
+        <div className="flex bg-zinc-900/50 p-1 rounded-2xl border border-white/5 gap-1 overflow-x-auto max-w-full">
           {tabs.map(t => (
             <NavLink
               key={t.id}

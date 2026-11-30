@@ -1,15 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import Swal from 'sweetalert2';
-import { jsPDF } from 'jspdf';
-import autoTable from 'jspdf-autotable';
-import { Document, Packer, Paragraph, Table, TableRow, TableCell, TextRun, WidthType, BorderStyle, AlignmentType } from 'docx';
-import { saveAs } from 'file-saver';
-
-// Dynamic API URL - works for both development and Docker
-const API_URL = import.meta.env.VITE_API_URL || 
-  (typeof window !== 'undefined' && window.location.port === '5173' 
-    ? 'http://localhost:8000/api' 
-    : '/api');
+import { API_URL, authFetch } from '../utils/api';
+import type { TableRow as DocxTableRow } from 'docx';
 
 interface DayData {
   date: string;
@@ -114,7 +106,7 @@ export const Agenda: React.FC = () => {
   const fetchMonthData = async () => {
     setLoading(true);
     try {
-      const res = await fetch(`${API_URL}/agenda/monthly/${currentYear}/${currentMonth}/`);
+      const res = await authFetch(`${API_URL}/agenda/monthly/${currentYear}/${currentMonth}/`);
       if (res.ok) {
         const data = await res.json();
         setMonthData(data);
@@ -127,7 +119,7 @@ export const Agenda: React.FC = () => {
 
   const fetchDayData = async (date: string) => {
     try {
-      const res = await fetch(`${API_URL}/agenda/daily/${date}/`);
+      const res = await authFetch(`${API_URL}/agenda/daily/${date}/`);
       if (res.ok) {
         const data = await res.json();
         setDayData(data);
@@ -165,9 +157,24 @@ export const Agenda: React.FC = () => {
     return `${dt.toLocaleString('fr-FR', { minimumFractionDigits: 0, maximumFractionDigits: 3 })} DT`;
   };
 
-  // Export functions
-  const exportToPDF = () => {
+  // Export functions: the PDF/Word libraries are loaded only when an export is requested
+  const downloadBlob = (blob: Blob, filename: string) => {
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = filename;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+
+  const exportToPDF = async () => {
     if (!dayData) return;
+    const [{ jsPDF }, { default: autoTable }] = await Promise.all([
+      import('jspdf'),
+      import('jspdf-autotable'),
+    ]);
     
     const doc = new jsPDF();
     const pageWidth = doc.internal.pageSize.getWidth();
@@ -278,8 +285,10 @@ export const Agenda: React.FC = () => {
 
   const exportToWord = async () => {
     if (!dayData) return;
+    const { Document, Packer, Paragraph, Table, TableRow, TableCell, TextRun, WidthType, BorderStyle, AlignmentType } =
+      await import('docx');
 
-    const tableRows: TableRow[] = [];
+    const tableRows: DocxTableRow[] = [];
     
     // Billiard header
     if (dayData.billiard.sessions.length > 0) {
@@ -460,7 +469,7 @@ export const Agenda: React.FC = () => {
     });
 
     const blob = await Packer.toBlob(doc);
-    saveAs(blob, `recette_${selectedDay}.docx`);
+    downloadBlob(blob, `recette_${selectedDay}.docx`);
   };
 
   const exportToCSV = () => {
@@ -502,7 +511,7 @@ export const Agenda: React.FC = () => {
     csv += `TOTAL DU JOUR,${dayData.formatted_grand_total}\n`;
 
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
-    saveAs(blob, `recette_${selectedDay}.csv`);
+    downloadBlob(blob, `recette_${selectedDay}.csv`);
   };
 
   const showDownloadMenu = () => {
