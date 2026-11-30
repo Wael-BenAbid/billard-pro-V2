@@ -3,14 +3,15 @@ import { useNavigate } from 'react-router-dom';
 import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
 import { useAppContext } from '../context/AppContext';
 import { API_URL, authFetch } from '../utils/api';
+import { toLocalDateString } from '../utils/formatting';
 
 export const Analytics: React.FC = () => {
   const { settings, stats, fetchStats } = useAppContext();
   const navigate = useNavigate();
   
   const [dateRange, setDateRange] = useState({
-    start: new Date(new Date().getFullYear(), new Date().getMonth(), 1).toISOString().split('T')[0],
-    end: new Date().toISOString().split('T')[0],
+    start: toLocalDateString(new Date(new Date().getFullYear(), new Date().getMonth(), 1)),
+    end: toLocalDateString(),
   });
 
   const formatPrice = (mil: number) => {
@@ -59,7 +60,7 @@ export const Analytics: React.FC = () => {
       .map((_, i) => {
         const d = new Date();
         d.setDate(d.getDate() - (6 - i));
-        const dayStr = d.toISOString().split('T')[0];
+        const dayStr = toLocalDateString(d);
         const dayName = d.toLocaleDateString('fr-FR', { weekday: 'short' }).toUpperCase();
         return {
           name: dayName,

@@ -1,13 +1,8 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { useAppContext } from '../context/AppContext';
 import Swal from 'sweetalert2';
-import { authFetch } from '../utils/api';
-
-// Dynamic API URL - works for both development and Docker
-const API_URL = import.meta.env.VITE_API_URL || 
-  (typeof window !== 'undefined' && window.location.port === '5173' 
-    ? 'http://localhost:8000/api' 
-    : '/api');
+import { API_URL, authFetch } from '../utils/api';
+import { toLocalDateString } from '../utils/formatting';
 
 // ============================================
 // COMPOSANT: LiveTimer
@@ -812,15 +807,20 @@ export const Dashboard: React.FC = () => {
     if (!pendingSession) return;
 
     try {
-      const today = new Date().toISOString().split('T')[0];
-      
+      const today = toLocalDateString();
+      // End before start ("23:30" -> "00:30"): the game started the day before
+      const yesterday = new Date();
+      yesterday.setDate(yesterday.getDate() - 1);
+      const startDay =
+        pendingSession.endTime <= pendingSession.startTime ? toLocalDateString(yesterday) : today;
+
       const response = await authFetch(`${API_URL}/sessions/add_manual/`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           table_identifier: pendingSession.tableIdentifier,
           client_name: name,
-          start_time: `${today}T${pendingSession.startTime}:00`,
+          start_time: `${startDay}T${pendingSession.startTime}:00`,
           end_time: `${today}T${pendingSession.endTime}:00`,
         }),
       });

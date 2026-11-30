@@ -3,6 +3,7 @@ Django settings for billiards_project_auditor project.
 """
 
 import os
+import tempfile
 from pathlib import Path
 from dotenv import load_dotenv
 from datetime import timedelta
@@ -19,7 +20,7 @@ if not SECRET_KEY:
 # SECURITY: DEBUG must be explicitly enabled, defaults to False for safety
 DEBUG = os.getenv('DEBUG', 'False').lower() == 'true'
 
-ALLOWED_HOSTS = os.getenv('ALLOWED_HOSTS', 'localhost,127.0.0.1').split(',')
+ALLOWED_HOSTS = [h.strip() for h in os.getenv('ALLOWED_HOSTS', 'localhost,127.0.0.1').split(',') if h.strip()]
 
 INSTALLED_APPS = [
     'django.contrib.admin',
@@ -157,6 +158,20 @@ REST_FRAMEWORK = {
     'DEFAULT_PARSER_CLASSES': [
         'rest_framework.parsers.JSONParser',
     ],
+    # Brute-force protection on the login endpoint (see login_view)
+    'DEFAULT_THROTTLE_RATES': {
+        'login': '10/min',
+    },
+    # nginx appends the real client IP to X-Forwarded-For
+    'NUM_PROXIES': 1,
+}
+
+# Shared between gunicorn workers so the login throttle counts every attempt
+CACHES = {
+    'default': {
+        'BACKEND': 'django.core.cache.backends.filebased.FileBasedCache',
+        'LOCATION': os.path.join(tempfile.gettempdir(), 'billard_cache'),
+    }
 }
 
 # JWT Settings
@@ -171,6 +186,19 @@ SIMPLE_JWT = {
     'AUTH_TOKEN_CLASSES': ('rest_framework_simplejwt.tokens.AccessToken',),
 }
 
+# Behind nginx (Docker): trust its X-Forwarded-Proto header
+SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
+
+# Errors from gunicorn workers go to the container logs (docker logs billarde)
+LOGGING = {
+    'version': 1,
+    'disable_existing_loggers': False,
+    'handlers': {'console': {'class': 'logging.StreamHandler'}},
+    'root': {'handlers': ['console'], 'level': 'WARNING'},
+    # Only server errors: 4xx (e.g. the healthcheck's 401 every 30s) would flood the logs
+    'loggers': {'django.request': {'level': 'ERROR'}},
+}
+
 # Security headers for production
 if not DEBUG:
     SECURE_BROWSER_XSS_FILTER = True
@@ -179,6 +207,3 @@ if not DEBUG:
     SECURE_SSL_REDIRECT = os.getenv('SECURE_SSL_REDIRECT', 'False').lower() == 'true'
     SESSION_COOKIE_SECURE = True
     CSRF_COOKIE_SECURE = True
-
-# Gemini API Key
-GEMINI_API_KEY = os.getenv('API_KEY', '')

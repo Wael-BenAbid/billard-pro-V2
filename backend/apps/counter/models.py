@@ -17,6 +17,9 @@ class AppSettings(models.Model):
     floor_mid = models.IntegerField(default=1500)
     # When a billiard session is stopped, immediately start a new one on the same table
     auto_restart_on_stop = models.BooleanField(default=False)
+    # Show or hide the PS4 / Bar pages (their data stays in stats and agenda)
+    ps4_enabled = models.BooleanField(default=True)
+    bar_enabled = models.BooleanField(default=True)
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
@@ -74,6 +77,15 @@ class BilliardSession(models.Model):
             models.Index(fields=['is_active', 'start_time']),
             models.Index(fields=['client_name', 'is_paid']),
             models.Index(fields=['is_paid']),
+        ]
+        constraints = [
+            # Enforced by the database: a double click or two tablets cannot
+            # open two running sessions on the same table
+            models.UniqueConstraint(
+                fields=['table_identifier'],
+                condition=models.Q(is_active=True),
+                name='one_active_session_per_table',
+            ),
         ]
         verbose_name = 'Session billard'
         verbose_name_plural = 'Sessions billard'

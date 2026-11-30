@@ -33,17 +33,22 @@ const PAGE_PERMISSIONS: { path: string; permission: PermissionKey }[] = [
 const ProtectedRoute: React.FC<{
   children: React.ReactNode;
   permission: PermissionKey;
-}> = ({ children, permission }) => {
-  const { user } = useAppContext();
+  path: string;
+}> = ({ children, permission, path }) => {
+  const { user, settings } = useAppContext();
 
   const isAllowed = (perm: PermissionKey) => user?.role === 'admin' || user?.[perm] === true;
+  // PS4 / Bar pages can be switched off in the settings
+  const isEnabled = (pagePath: string) =>
+    !(pagePath === '/ps4' && settings.ps4_enabled === false) &&
+    !(pagePath === '/bar' && settings.bar_enabled === false);
 
-  if (isAllowed(permission)) {
+  if (isAllowed(permission) && isEnabled(path)) {
     return <>{children}</>;
   }
 
-  // No permission (also enforced by the server): go to the first allowed page
-  const fallback = PAGE_PERMISSIONS.find(page => isAllowed(page.permission));
+  // No permission (also enforced by the server) or page switched off: go to the first allowed page
+  const fallback = PAGE_PERMISSIONS.find(page => isAllowed(page.permission) && isEnabled(page.path));
   if (fallback) {
     return <Navigate to={fallback.path} replace />;
   }
@@ -103,12 +108,12 @@ const App: React.FC = () => {
         <Layout>
           <Suspense fallback={<div className="text-center py-20 text-zinc-500">Chargement...</div>}>
           <Routes>
-            <Route path="/" element={<ProtectedRoute permission="can_manage_billiard"><Dashboard /></ProtectedRoute>} />
-            <Route path="/ps4" element={<ProtectedRoute permission="can_manage_ps4"><PS4Management /></ProtectedRoute>} />
-            <Route path="/bar" element={<ProtectedRoute permission="can_manage_bar"><BarManagement /></ProtectedRoute>} />
-            <Route path="/analytics" element={<ProtectedRoute permission="can_view_analytics"><Analytics /></ProtectedRoute>} />
-            <Route path="/agenda" element={<ProtectedRoute permission="can_view_agenda"><Agenda /></ProtectedRoute>} />
-            <Route path="/admin" element={<ProtectedRoute permission="can_manage_settings"><Admin /></ProtectedRoute>} />
+            <Route path="/" element={<ProtectedRoute path="/" permission="can_manage_billiard"><Dashboard /></ProtectedRoute>} />
+            <Route path="/ps4" element={<ProtectedRoute path="/ps4" permission="can_manage_ps4"><PS4Management /></ProtectedRoute>} />
+            <Route path="/bar" element={<ProtectedRoute path="/bar" permission="can_manage_bar"><BarManagement /></ProtectedRoute>} />
+            <Route path="/analytics" element={<ProtectedRoute path="/analytics" permission="can_view_analytics"><Analytics /></ProtectedRoute>} />
+            <Route path="/agenda" element={<ProtectedRoute path="/agenda" permission="can_view_agenda"><Agenda /></ProtectedRoute>} />
+            <Route path="/admin" element={<ProtectedRoute path="/admin" permission="can_manage_settings"><Admin /></ProtectedRoute>} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
           </Suspense>

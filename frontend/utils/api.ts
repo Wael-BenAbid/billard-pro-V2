@@ -3,11 +3,8 @@
  * Handles authentication, error management, and request consistency
  */
 
-// Dynamic API URL - works for both development and Docker
-export const API_URL = import.meta.env.VITE_API_URL || 
-  (typeof window !== 'undefined' && window.location.port === '5173' 
-    ? 'http://localhost:8000/api' 
-    : '/api');
+// Same origin in Docker (nginx) and in dev (Vite proxies /api to Django, see vite.config.ts)
+export const API_URL = import.meta.env.VITE_API_URL || '/api';
 
 // ============================================
 // JWT AUTHENTICATION

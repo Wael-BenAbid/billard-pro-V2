@@ -15,7 +15,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   onLogout,
   currentTime,
 }) => {
-  const { user } = useAppContext();
+  const { user, settings } = useAppContext();
   
   // Build tabs based on user permissions
   const allTabs: { id: string; label: string; path: string; permission?: string }[] = [
@@ -26,8 +26,14 @@ export const Navbar: React.FC<NavbarProps> = ({
     { id: 'admin', label: 'Admin', path: '/admin', permission: 'can_manage_settings' },
   ];
   
+  // Pages switched off in the settings (Admin > Paramètres)
+  const disabledPaths = new Set<string>();
+  if (settings.ps4_enabled === false) disabledPaths.add('/ps4');
+  if (settings.bar_enabled === false) disabledPaths.add('/bar');
+
   // Filter tabs based on user permissions (admin sees all)
   const tabs = allTabs.filter(tab => {
+    if (disabledPaths.has(tab.path)) return false;
     if (user?.role === 'admin') return true;
     if (!tab.permission) return true;
     return user?.[tab.permission as keyof typeof user] === true;

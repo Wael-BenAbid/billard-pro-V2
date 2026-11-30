@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useAppContext } from '../context/AppContext';
 import Swal from 'sweetalert2';
-import { authFetch } from '../utils/api';
+import { API_URL, authFetch } from '../utils/api';
 
 interface Client {
   name: string;
@@ -76,11 +76,36 @@ interface UserProfile {
   can_manage_users: boolean;
 }
 
-// Dynamic API URL - works for both development and Docker
-const API_URL = import.meta.env.VITE_API_URL || 
-  (typeof window !== 'undefined' && window.location.port === '5173' 
-    ? 'http://localhost:8000/api' 
-    : '/api');
+/** On/off setting row (green = on) */
+const SettingSwitch: React.FC<{
+  title: string;
+  description: string;
+  checked: boolean;
+  onChange: (value: boolean) => void;
+}> = ({ title, description, checked, onChange }) => (
+  <div className="bg-black/30 rounded-2xl p-6 flex items-center justify-between gap-6">
+    <div>
+      <h3 className="text-lg font-bold text-white">{title}</h3>
+      <p className="text-sm text-zinc-400 mt-1">{description}</p>
+    </div>
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      aria-label={title}
+      onClick={() => onChange(!checked)}
+      className={`relative shrink-0 w-16 h-9 rounded-full transition-colors ${
+        checked ? 'bg-green-500' : 'bg-zinc-700'
+      }`}
+    >
+      <span
+        className={`absolute top-1 left-1 w-7 h-7 rounded-full bg-white shadow transition-transform ${
+          checked ? 'translate-x-7' : ''
+        }`}
+      />
+    </button>
+  </div>
+);
 
 export const Admin: React.FC = () => {
   const { 
@@ -1104,29 +1129,29 @@ export const Admin: React.FC = () => {
           </div>
 
           {/* Comportement du compteur */}
-          <div className="bg-black/30 rounded-2xl p-6 mt-6 flex items-center justify-between gap-6">
-            <div>
-              <h3 className="text-lg font-bold text-white">Redémarrage automatique du compteur</h3>
-              <p className="text-sm text-zinc-400 mt-1">
-                Quand on clique sur « Arrêter », la partie est enregistrée et une nouvelle partie
-                démarre aussitôt sur la même table (sans perdre de minute).
-              </p>
-            </div>
-            <button
-              type="button"
-              role="switch"
-              aria-checked={!!displaySettings.auto_restart_on_stop}
-              onClick={() => handleUpdateSetting('auto_restart_on_stop', !displaySettings.auto_restart_on_stop)}
-              className={`relative shrink-0 w-16 h-9 rounded-full transition-colors ${
-                displaySettings.auto_restart_on_stop ? 'bg-green-500' : 'bg-zinc-700'
-              }`}
-            >
-              <span
-                className={`absolute top-1 left-1 w-7 h-7 rounded-full bg-white shadow transition-transform ${
-                  displaySettings.auto_restart_on_stop ? 'translate-x-7' : ''
-                }`}
-              />
-            </button>
+          <div className="mt-6">
+            <SettingSwitch
+              title="Redémarrage automatique du compteur"
+              description="Quand on clique sur « Arrêter », la partie est enregistrée et une nouvelle partie démarre aussitôt sur la même table (sans perdre de minute)."
+              checked={!!displaySettings.auto_restart_on_stop}
+              onChange={value => handleUpdateSetting('auto_restart_on_stop', value)}
+            />
+          </div>
+
+          {/* Pages affichées dans le menu */}
+          <div className="mt-6 space-y-4">
+            <SettingSwitch
+              title="Page PS4"
+              description="Affiche l'onglet PS4 dans le menu. Désactivée, la page est masquée pour tous les utilisateurs ; l'historique et les recettes PS4 restent dans Stats et Agenda."
+              checked={displaySettings.ps4_enabled !== false}
+              onChange={value => handleUpdateSetting('ps4_enabled', value)}
+            />
+            <SettingSwitch
+              title="Page Bar"
+              description="Affiche l'onglet Bar dans le menu. Désactivée, la page est masquée pour tous les utilisateurs ; l'historique et les recettes du bar restent dans Stats et Agenda."
+              checked={displaySettings.bar_enabled !== false}
+              onChange={value => handleUpdateSetting('bar_enabled', value)}
+            />
           </div>
 
           {/* Save Button */}

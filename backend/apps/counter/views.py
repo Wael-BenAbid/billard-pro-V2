@@ -3,12 +3,13 @@ import datetime
 import logging
 
 from rest_framework import viewsets, permissions, status
-from rest_framework.decorators import action, api_view, permission_classes
+from rest_framework.decorators import action, api_view, permission_classes, throttle_classes
 from rest_framework.response import Response
+from rest_framework.throttling import SimpleRateThrottle
 from rest_framework_simplejwt.tokens import RefreshToken
 from django.utils import timezone
-from django.utils.dateparse import parse_date
-from django.db import transaction
+from django.utils.dateparse import parse_date, parse_datetime
+from django.db import IntegrityError, transaction
 from django.db.models import Sum, Count, Q
 from django.db.models.functions import TruncDate
 from django.contrib.auth import authenticate
@@ -23,12 +24,31 @@ from .serializers import (
     StartSessionSerializer, StopSessionSerializer,
     PS4GameSerializer, PS4TimeOptionSerializer, PS4SessionSerializer, CreatePS4SessionSerializer,
     InventoryItemSerializer, BarOrderSerializer, CreateBarOrderSerializer,
-    ClientSerializer, UserProfileSerializer, UserSerializer, CreateUserSerializer
+    ClientSerializer, UserProfileSerializer, UserSerializer, CreateUserSerializer,
+    PERMISSION_FIELDS,
 )
 
 logger = logging.getLogger(__name__)
 
 ANONYMOUS_NAMES = ['Anonyme', 'Anonymous']
+VALID_TABLES = {choice for choice, _ in BilliardSession.TABLE_CHOICES}
+
+
+def invalid_table_response(table_identifier):
+    """400 response when the table is missing or unknown, else None."""
+    if table_identifier not in VALID_TABLES:
+        return Response(
+            {'error': f"Table invalide. Valeurs possibles : {', '.join(sorted(VALID_TABLES))}"},
+            status=status.HTTP_400_BAD_REQUEST
+        )
+    return None
+
+
+def as_aware(value):
+    """Naive datetimes sent by the frontend are local (club) time."""
+    if value is not None and timezone.is_naive(value):
+        return timezone.make_aware(value)
+    return value
 
 
 # ============================================
@@ -95,14 +115,6 @@ def client_totals(queryset, price_field):
 # ============================================
 # CUSTOM PERMISSIONS & MIXINS
 # ============================================
-class IsAuthenticatedOrReadOnly(permissions.BasePermission):
-    """Allow read-only access to unauthenticated users, require auth for write."""
-    def has_permission(self, request, view):
-        if request.method in permissions.SAFE_METHODS:
-            return True
-        return request.user and request.user.is_authenticated
-
-
 def is_admin(user):
     """Staff/superusers and users whose profile role is 'admin'."""
     if user.is_staff or user.is_superuser:
@@ -214,11 +226,12 @@ def client_history(request, client_name):
     billiard_sessions = BilliardSession.objects.filter(client_name=client_name, archived=False).order_by('-start_time')
     billiard_data = []
     for session in billiard_sessions:
+        start = timezone.localtime(session.start_time)
         billiard_data.append({
             'id': session.id,
             'type': 'billiard',
-            'date': session.start_time.strftime('%Y-%m-%d'),
-            'time': session.start_time.strftime('%H:%M'),
+            'date': start.strftime('%Y-%m-%d'),
+            'time': start.strftime('%H:%M'),
             'table': session.table_identifier,
             'duration': session.formatted_duration,
             'price': session.price,
@@ -234,7 +247,7 @@ def client_history(request, client_name):
             'id': order.id,
             'type': 'bar',
             'date': order.date.strftime('%Y-%m-%d'),
-            'time': order.timestamp.strftime('%H:%M'),
+            'time': timezone.localtime(order.timestamp).strftime('%H:%M'),
             'items': order.items,
             'price': order.total_price,
             'formatted_price': order.formatted_price,
@@ -243,7 +256,7 @@ def client_history(request, client_name):
     
     # Combine and sort by date
     all_history = billiard_data + bar_data
-    all_history.sort(key=lambda x: x['date'], reverse=True)
+    all_history.sort(key=lambda x: (x['date'], x['time']), reverse=True)
     
     # Calculate totals
     total_billiard = sum(s['price'] for s in billiard_data)
@@ -353,8 +366,17 @@ def delete_paid_client(request, client_name):
 # ============================================
 # AUTHENTICATION VIEWS
 # ============================================
+class LoginThrottle(SimpleRateThrottle):
+    """Limit login attempts per IP (rate: DEFAULT_THROTTLE_RATES['login'])."""
+    scope = 'login'
+
+    def get_cache_key(self, request, view):
+        return self.cache_format % {'scope': self.scope, 'ident': self.get_ident(request)}
+
+
 @api_view(['POST'])
 @permission_classes([permissions.AllowAny])
+@throttle_classes([LoginThrottle])
 def login_view(request):
     """Login endpoint for authentication with JWT tokens."""
     username = request.data.get('username')
@@ -389,7 +411,7 @@ def login_view(request):
                 'access': str(refresh.access_token),
                 'refresh': str(refresh),
             })
-        except:
+        except UserProfile.DoesNotExist:
             # Fallback if no profile exists
             return Response({
                 'username': user.username,
@@ -484,6 +506,21 @@ class BilliardSessionViewSet(TogglePaidMixin, viewsets.ModelViewSet):
         
         return filter_by_period(queryset, self.request.query_params, datetime_field='start_time')
 
+    @staticmethod
+    def _start_session(table_identifier, **fields):
+        """Create a running session; the database refuses a second one on the same table."""
+        try:
+            with transaction.atomic():
+                session = BilliardSession.objects.create(
+                    table_identifier=table_identifier, is_active=True, **fields
+                )
+        except IntegrityError:
+            return Response(
+                {'error': f'La table {table_identifier} a déjà une session active'},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+        return Response(BilliardSessionSerializer(session).data, status=status.HTTP_201_CREATED)
+
     @action(detail=False, methods=['post'])
     def start(self, request):
         """Start a new billiard session."""
@@ -492,29 +529,11 @@ class BilliardSessionViewSet(TogglePaidMixin, viewsets.ModelViewSet):
         
         table_identifier = serializer.validated_data['table_identifier']
         client_name = serializer.validated_data.get('client_name', 'Anonyme')
+        invalid = invalid_table_response(table_identifier)
+        if invalid:
+            return invalid
         
-        # Check if there's already an active session for this table
-        active_session = BilliardSession.objects.filter(
-            table_identifier=table_identifier, is_active=True
-        ).first()
-        
-        if active_session:
-            return Response(
-                {'error': f'La table {table_identifier} a déjà une session active'},
-                status=status.HTTP_400_BAD_REQUEST
-            )
-        
-        # Create new session
-        session = BilliardSession.objects.create(
-            table_identifier=table_identifier,
-            client_name=client_name,
-            is_active=True
-        )
-        
-        return Response(
-            BilliardSessionSerializer(session).data,
-            status=status.HTTP_201_CREATED
-        )
+        return self._start_session(table_identifier, client_name=client_name)
 
     @action(detail=False, methods=['post'])
     def start_with_time(self, request):
@@ -525,56 +544,30 @@ class BilliardSessionViewSet(TogglePaidMixin, viewsets.ModelViewSet):
         
         logger.debug("start_with_time called: table=%s, time=%s", table_identifier, start_time_str)
         
-        if not table_identifier:
-            return Response(
-                {'error': 'table_identifier est requis'},
-                status=status.HTTP_400_BAD_REQUEST
-            )
-        
-        # Check if there's already an active session for this table
-        active_session = BilliardSession.objects.filter(
-            table_identifier=table_identifier, is_active=True
-        ).first()
-        
-        if active_session:
-            return Response(
-                {'error': f'La table {table_identifier} a déjà une session active'},
-                status=status.HTTP_400_BAD_REQUEST
-            )
+        invalid = invalid_table_response(table_identifier)
+        if invalid:
+            return invalid
         
         # Parse start time
         if start_time_str:
-            # Si juste l'heure est fournie (ex: "14:30"), utiliser la date d'aujourd'hui
-            today = timezone.now().date()
-            # Créer une datetime avec timezone
+            # Seule l'heure est fournie (ex: "14:30") : date du jour, heure locale du club
             try:
-                # Parser l'heure (format HH:MM)
                 hour, minute = map(int, start_time_str.split(':'))
                 start_time = timezone.make_aware(
-                    datetime.datetime.combine(today, datetime.time(hour, minute, 0))
+                    datetime.datetime.combine(timezone.localdate(), datetime.time(hour, minute, 0))
                 )
-            except (ValueError, AttributeError) as e:
+            except (ValueError, AttributeError):
                 return Response(
-                    {'error': f'Format d\'heure invalide. Utilisez HH:MM - {str(e)}'},
+                    {'error': "Format d'heure invalide. Utilisez HH:MM"},
                     status=status.HTTP_400_BAD_REQUEST
                 )
+            # An hour later than now means the game started before midnight
+            if start_time > timezone.now():
+                start_time -= datetime.timedelta(days=1)
         else:
             start_time = timezone.now()
         
-        # Create new session with specific start time
-        session = BilliardSession.objects.create(
-            table_identifier=table_identifier,
-            client_name=client_name,
-            start_time=start_time,
-            is_active=True
-        )
-        
-        logger.debug("Session created: id=%s, start_time=%s", session.id, session.start_time)
-        
-        return Response(
-            BilliardSessionSerializer(session).data,
-            status=status.HTTP_201_CREATED
-        )
+        return self._start_session(table_identifier, client_name=client_name, start_time=start_time)
 
     @action(detail=True, methods=['post'])
     def stop(self, request, pk=None):
@@ -592,6 +585,13 @@ class BilliardSessionViewSet(TogglePaidMixin, viewsets.ModelViewSet):
         session.client_name = client_name
 
         with transaction.atomic():
+            # Claim the stop atomically: of two simultaneous clicks, only one stops (and restarts)
+            claimed = BilliardSession.objects.filter(pk=session.pk, is_active=True).update(is_active=False)
+            if not claimed:
+                return Response(
+                    {'error': 'Cette session est déjà terminée'},
+                    status=status.HTTP_400_BAD_REQUEST
+                )
             session.stop_session()
 
             # Optional: chain the next game on the same table without losing a minute
@@ -603,7 +603,7 @@ class BilliardSessionViewSet(TogglePaidMixin, viewsets.ModelViewSet):
                     start_time=session.end_time,
                     is_active=True,
                 )
-        
+
         return Response(BilliardSessionSerializer(session).data)
 
     @action(detail=False, methods=['post'])
@@ -620,11 +620,15 @@ class BilliardSessionViewSet(TogglePaidMixin, viewsets.ModelViewSet):
                 status=status.HTTP_400_BAD_REQUEST
             )
         
-        # Parse datetime strings
-        from django.utils.dateparse import parse_datetime
-        
-        start_dt = parse_datetime(start_time)
-        end_dt = parse_datetime(end_time)
+        invalid = invalid_table_response(table_identifier)
+        if invalid:
+            return invalid
+
+        try:
+            start_dt = as_aware(parse_datetime(start_time))
+            end_dt = as_aware(parse_datetime(end_time))
+        except (TypeError, ValueError):
+            start_dt = end_dt = None
         
         if not start_dt or not end_dt:
             return Response(
@@ -964,9 +968,9 @@ def daily_revenue(request, date_str):
             'grand_total': billiard_total + ps4_total + bar_total,
             'formatted_grand_total': f"{(billiard_total + ps4_total + bar_total) / 1000:.3f} DT",
         })
-    except Exception as e:
+    except Exception:
         logger.exception("Error in daily_revenue")
-        return Response({'error': str(e)}, status=500)
+        return Response({'error': 'Erreur interne du serveur'}, status=500)
 
 
 @api_view(['GET'])
@@ -1071,12 +1075,12 @@ class ClientViewSet(viewsets.ModelViewSet):
 # ============================================
 class UserViewSet(viewsets.ModelViewSet):
     """ViewSet for managing users."""
-    queryset = User.objects.all()
+    queryset = User.objects.select_related('profile')
     serializer_class = UserSerializer
     permission_classes = [require_perm('can_manage_users', read_open=False)]
 
     def get_queryset(self):
-        queryset = User.objects.all()
+        queryset = User.objects.select_related('profile')
         is_active = self.request.query_params.get('is_active', None)
         if is_active is not None:
             queryset = queryset.filter(is_active=is_active.lower() == 'true')
@@ -1185,13 +1189,8 @@ class UserViewSet(viewsets.ModelViewSet):
             profile = UserProfile.objects.create(user=user)
         
         # Update permissions
-        permissions_fields = [
-            'can_manage_billiard', 'can_manage_ps4', 'can_manage_bar',
-            'can_view_analytics', 'can_view_agenda', 'can_manage_clients',
-            'can_manage_settings', 'can_manage_users'
-        ]
         
-        for field in permissions_fields:
+        for field in PERMISSION_FIELDS:
             if field in request.data:
                 value = bool(request.data[field])
                 # A non-admin manager can only grant permissions they hold themselves

@@ -1,11 +1,5 @@
 import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
-import { authFetch, AUTH_EXPIRED_EVENT } from '../utils/api';
-
-// Dynamic API URL - works for both development and Docker
-const API_URL = import.meta.env.VITE_API_URL || 
-  (typeof window !== 'undefined' && window.location.port === '5173' 
-    ? 'http://localhost:8000/api' 
-    : '/api');
+import { API_URL, authFetch, AUTH_EXPIRED_EVENT } from '../utils/api';
 
 // Types
 interface BilliardSession {
@@ -83,6 +77,8 @@ interface AppSettings {
   floor_min: number;
   floor_mid: number;
   auto_restart_on_stop?: boolean;
+  ps4_enabled?: boolean;
+  bar_enabled?: boolean;
 }
 
 interface User {
@@ -190,6 +186,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     floor_min: 1000,
     floor_mid: 1500,
     auto_restart_on_stop: false,
+    ps4_enabled: true,
+    bar_enabled: true,
   });
   const [stats, setStats] = useState<Stats | null>(null);
   const [user, setUser] = useState<User | null>(() => {

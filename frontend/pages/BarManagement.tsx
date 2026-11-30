@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useAppContext } from '../context/AppContext';
-import { authFetch } from '../utils/api';
+import { API_URL, authFetch } from '../utils/api';
 
 interface InventoryItem {
   id: number;
@@ -17,12 +17,6 @@ interface BarItem {
   date: string;
   is_paid: boolean;
 }
-
-// Dynamic API URL - works for both development and Docker
-const API_URL = import.meta.env.VITE_API_URL || 
-  (typeof window !== 'undefined' && window.location.port === '5173' 
-    ? 'http://localhost:8000/api' 
-    : '/api');
 
 export const BarManagement: React.FC = () => {
   const { settings, inventory, createBarOrder, toggleBarPayment } = useAppContext();

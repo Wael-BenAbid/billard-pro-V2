@@ -16,6 +16,7 @@ export {
   getMonthName,
   getDayName,
   formatPercentage,
+  toLocalDateString,
 } from './formatting';
 
 // Date/Time utilities (backward compatible)

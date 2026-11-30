@@ -115,3 +115,14 @@ export function formatPercentage(numerator: number, denominator: number): string
   const percentage = (numerator / denominator) * 100;
   return `${percentage.toFixed(1)}%`;
 }
+
+/**
+ * Local calendar date as YYYY-MM-DD.
+ * (toISOString() gives the UTC date, which is the previous day around midnight in Tunisia)
+ */
+export function toLocalDateString(date: Date = new Date()): string {
+  const y = date.getFullYear();
+  const m = (date.getMonth() + 1).toString().padStart(2, '0');
+  const d = date.getDate().toString().padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
